@@ -1,0 +1,33 @@
+{
+    "name": "taskmanager",
+    "version": "0.1.0",
+    "private": true,
+    "type": "module",
+    "main": "dist/main/index.js",
+    "scripts": {
+        "dev:renderer": "vite",
+        "build:main": "tsc -p tsconfig.main.json && xcopy /E /I /Y src\\main\\storage\\migrations dist\\main\\storage\\migrations",
+        "build:preload": "tsc -p tsconfig.preload.json && rename dist\\\\main\\\\preload\\\\index.js index.cjs 2>nul & exit 0",
+        "build:renderer": "vite build",
+        "build": "npm run build:main && npm run build:preload && npm run build:renderer",
+        "start": "electron .",
+        "preview": "vite preview",
+        "dev": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts\\\\dev.ps1"
+    },
+    "dependencies": {
+        "better-sqlite3": "^12.8.0",
+        "electron": "^30.0.0",
+        "react": "^18.3.1",
+        "react-dom": "^18.3.1",
+        "systeminformation": "^5.22.0"
+    },
+    "devDependencies": {
+        "@types/better-sqlite3": "^7.6.13",
+        "@types/node": "^20.14.11",
+        "@types/react": "^18.3.3",
+        "@types/react-dom": "^18.3.0",
+        "@vitejs/plugin-react": "^4.3.1",
+        "typescript": "^5.5.4",
+        "vite": "^5.4.3"
+    }
+}

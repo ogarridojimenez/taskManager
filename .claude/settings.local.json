@@ -1,0 +1,10 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(npm run:*)",
+      "Bash(timeout 5 bash -c \"while [ ! -f C:\\\\Users\\\\DELL\\\\AppData\\\\Local\\\\Temp\\\\claude\\\\C--Users-DELL-Desktop-taskManager\\\\0ef08d5c-4793-420d-9c3f-7377d683bfce\\\\tasks\\\\bch2hv1pi.output ]; do sleep 0.1; done\")",
+      "Bash(tasklist)",
+      "Bash(findstr /i \"node\\\\|vite\\\\|electron\")"
+    ]
+  }
+}
