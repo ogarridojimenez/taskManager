@@ -1,6 +1,6 @@
 # Resource Monitor — Documentación del Proyecto
 
-> Aplicación de escritorio Electron + React para monitoreo de recursos del sistema en tiempo real con persistencia SQLite.
+> Aplicación de escritorio Electron + React para monitoreo de recursos del sistema en tiempo real con persistencia SQLite. Interfaz dual: widget compacto en esquina superior derecha + panel expandido con grid de instrumentos.
 
 ---
 
@@ -9,14 +9,15 @@
 1. [Stack tecnológico](#stack-tecnológico)
 2. [Arquitectura](#arquitectura)
 3. [Estructura de carpetas](#estructura-de-carpetas)
-4. [Módulos principales](#módulos-principales)
-5. [Base de datos](#base-de-datos)
-6. [Tipos compartidos](#tipos-compartidos)
-7. [IPC — Comunicación entre procesos](#ipc--comunicación-entre-procesos)
-8. [Configuración TypeScript](#configuración-typescript)
-9. [Scripts de desarrollo](#scripts-de-desarrollo)
-10. [Setup desde cero (Windows)](#setup-desde-cero-windows)
-11. [Problemas conocidos y soluciones](#problemas-conocidos-y-soluciones)
+4. [Diseño de interfaz](#diseño-de-interfaz)
+5. [Módulos principales](#módulos-principales)
+6. [Base de datos](#base-de-datos)
+7. [Tipos compartidos](#tipos-compartidos)
+8. [IPC — Comunicación entre procesos](#ipc--comunicación-entre-procesos)
+9. [Configuración TypeScript](#configuración-typescript)
+10. [Scripts de desarrollo](#scripts-de-desarrollo)
+11. [Setup desde cero (Windows)](#setup-desde-cero-windows)
+12. [Problemas conocidos y soluciones](#problemas-conocidos-y-soluciones)
 
 ---
 
@@ -53,7 +54,7 @@ La app sigue la arquitectura estándar de Electron con tres procesos separados:
                      │ window.metricsApi
 ┌────────────────────▼────────────────────────────────┐
 │              RENDERER PROCESS (React)               │
-│  App.tsx → useMetrics hook → Charts + StatsPanel    │
+│  App.tsx → useMetrics hook → Mini/Expanded views    │
 │  Servido por Vite en dev (localhost:5173)            │
 └─────────────────────────────────────────────────────┘
 ```
@@ -87,7 +88,7 @@ taskManager/
 │   │   ├── tray/
 │   │   │   └── tray.ts           # Icono en la bandeja del sistema
 │   │   └── windows/
-│   │       └── mainWindow.ts     # Creación de BrowserWindow + preload path
+│   │       └── mainWindow.ts     # Creación de BrowserWindow + toggle mini/expandido
 │   │
 │   ├── preload/
 │   │   ├── index.ts              # Expone metricsApi via contextBridge
@@ -97,14 +98,15 @@ taskManager/
 │   │   ├── index.html
 │   │   ├── main.tsx              # Entry point React
 │   │   ├── app/
-│   │   │   └── App.tsx           # Componente raíz
+│   │   │   └── App.tsx           # Componente raíz — modo mini y expandido
 │   │   ├── components/
 │   │   │   ├── Charts.tsx        # Gráficas de CPU, memoria, disco, red
-│   │   │   └── StatsPanel.tsx    # Panel lateral con session info
+│   │   │   ├── StatsPanel.tsx    # Panel lateral con session info
+│   │   │   └── WidgetView.tsx    # Vista de widget compacto
 │   │   ├── hooks/
 │   │   │   └── useMetrics.ts     # Hook que suscribe a window.metricsApi
 │   │   └── styles/
-│   │       └── app.css
+│   │       └── app.css           # Tokens CSS + estilos mini/expandido
 │   │
 │   └── shared/                   # Código compartido main ↔ renderer
 │       ├── constants.ts          # Sampling rates, UI_MAX_POINTS
@@ -122,6 +124,160 @@ taskManager/
 ├── vite.config.ts                # Config de Vite
 └── package.json
 ```
+
+---
+
+## Diseño de interfaz
+
+La aplicación tiene **dos modos de ventana** que se alternan con doble-click o via `window.metricsApi.toggleWidget()`.
+
+### Modo MINI — Widget compacto
+
+**Dimensiones:** `220 × 160 px`
+
+**Posición:** Esquina superior derecha del monitor principal (`x = screenWidth - 230`, `y = 10`)
+
+**Configuración de ventana:**
+- `frame: false` — sin barra de título
+- `transparent: false` — fondo sólido `#0A0A0F` (la transparencia bloquea resize en Windows)
+- `resizable: false`
+- `skipTaskbar: true`
+- `alwaysOnTop: true`
+- `hasShadow: false`
+
+**Layout:**
+
+```
+┌──────────────────────────────┐
+│  SYS                 ● LIVE  │  ← header: label + indicador pulsante
+├──────────────────────────────┤
+│                              │
+│     23%          67%         │  ← números grandes (monospace 24px)
+│     CPU          RAM         │  ← labels uppercase pequeños
+│                              │
+│  ▁▂▃▅▃▂▁▂▃▄▅▆▅▄▃▂▁▂▃▂▁     │  ← sparkline CPU (color dinámico)
+│  ▁▁▂▂▃▃▄▄▅▅▅▆▆▅▄▄▃▃▂▂▁     │  ← sparkline RAM (color dinámico)
+│                              │
+├──────────────────────────────┤
+│  NET 3.4M↓ 1.2M↑  D 0.1M    │  ← footer: red + disco
+└──────────────────────────────┘
+```
+
+**Interacción:** Doble-click en cualquier parte → cambia a modo expandido.
+
+### Modo EXPANDIDO — Panel de instrumentos
+
+**Dimensiones:** `720 × 480 px`
+
+**Posición:** Centro del monitor principal
+
+**Configuración de ventana:**
+- `frame: false` — sin barra de título nativa
+- `resizable: true`
+- `skipTaskbar: false`
+- `alwaysOnTop: true`
+- `hasShadow: true`
+
+**Layout:**
+
+```
+┌──────────────────────────────────────────────────────────────┐
+│  RESOURCE MONITOR       ● LIVE 100ms   82,400 samples    [─] │
+├──────────────────────────────────────────────────────────────┤
+│                                                              │
+│  ┌──────────────────┐  ┌──────────────────┐                 │
+│  │   CPU            │  │   MEMORY         │                 │
+│  │                  │  │                  │                 │
+│  │     23.4%        │  │    4.2 / 16 GB   │                 │
+│  │   ████████░░░░   │  │    ██████░░░░░   │  ← barra progreso
+│  │                  │  │    26%           │                 │
+│  │  ▁▂▃▅▃▂▁▂▃▄▅▆▅  │  │  ▁▁▂▂▃▃▄▄▅▅▅▆▆  │  ← sparkline hist.
+│  │                  │  │                  │                 │
+│  │  user  18% sys 5%│  │  used 4.2G       │                 │
+│  └──────────────────┘  └──────────────────┘                 │
+│                                                              │
+│  ┌──────────────────┐  ┌──────────────────┐                 │
+│  │   DISK I/O       │  │   NETWORK        │                 │
+│  │                  │  │                  │                 │
+│  │   12.4 MB/s      │  │   ↓ 3.4 MB/s     │                 │
+│  │   ▁▂▃▅▃▂▁▂▃▄▅▆▅  │  │   ↑ 1.2 MB/s     │                 │
+│  │                  │  │   ▁▁▂▂▃▃▄▄▅▅▅▆▆  │                 │
+│  │  R 8.1M  W 4.3M  │  │                  │                 │
+│  └──────────────────┘  └──────────────────┘                 │
+│                                                              │
+├──────────────────────────────────────────────────────────────┤
+│  Session: 2h 14m  ·  82,400 samples  ·  double-click → mini │
+└──────────────────────────────────────────────────────────────┘
+```
+
+**Grid 2×2 de instrumentos:**
+- **CPU** — porcentaje total, barra de progreso, sparkline, desglose user/system
+- **Memory** — usada/total en GB, barra de progreso, sparkline
+- **Disk I/O** — lectura+escritura por tick, sparkline, desglose R/W
+- **Network** — descarga/subida por tick, sparkline, desglose rx/tx
+
+**Interacción:**
+- Doble-click en cualquier parte → vuelve a modo mini
+- Botón `[─]` en header → minimiza a widget
+- Tecla `Escape` → minimiza a widget
+- Click en "double-click → mini" del footer → minimiza
+
+### Paleta de colores
+
+**Fondo y superficies:**
+
+| Token | Valor | Uso |
+|---|---|---|
+| `--surface-base` | `#0A0A0F` | Fondo principal (carbón) |
+| `--surface-elev` | `#12121A` | Superficie de instrumentos (+3% lightness) |
+| `--surface-hover` | `#1A1A26` | Estado hover |
+
+**Texto:**
+
+| Token | Valor | Uso |
+|---|---|---|
+| `--text-primary` | `#E8E8EC` | Lecturas principales |
+| `--text-secondary` | `#9A9AA6` | Labels de sección |
+| `--text-tertiary` | `#6B6B78` | Labels pequeños, metadata |
+| `--text-muted` | `#3D3D48` | Placeholder, disabled |
+
+**Semánticos por métrica:**
+
+| Métrica | Seguro | Advertencia | Peligro |
+|---|---|---|---|
+| CPU | `#00E676` (<50%) | `#FFB300` (50-80%) | `#FF3D3D` (>80%) |
+| RAM | `#448AFF` (<60%) | `#FFB300` (60-85%) | `#FF3D3D` (>85%) |
+| Disk | `#7C4DFF` | — | — |
+| Net ↓ | `#00E676` | — | — |
+| Net ↑ | `#448AFF` | — | — |
+
+**Bordes:**
+
+| Token | Valor | Uso |
+|---|---|---|
+| `--border-subtle` | `rgba(255,255,255,0.06)` | Separación entre instrumentos |
+| `--border-normal` | `rgba(255,255,255,0.10)` | Bordes de controles |
+| `--border-focus` | `rgba(255,255,255,0.15)` | Estado focus |
+
+### Tipografía
+
+| Elemento | Fuente | Tamaño | Peso |
+|---|---|---|---|
+| Números principales | JetBrains Mono / SF Mono | 24-28px | 600 |
+| Valores de instrumentos | JetBrains Mono | 28px | 600 |
+| Labels de sección | Inter / system sans | 10-11px | 600, uppercase |
+| Metadata / detalles | JetBrains Mono | 9-10px | 400 |
+| Header título | Inter | 11-12px | 600, uppercase |
+
+### Toggle entre modos
+
+El toggle se maneja en dos niveles:
+
+1. **Main process** (`mainWindow.ts`): `ipcMain.handle('toggle-window-size')` cambia `setBounds`, `setResizable`, `setSkipTaskbar`, `setHasShadow`
+2. **Renderer** (`App.tsx`): `useState(isMini)` alterna entre componentes `<div className="mini">` y `<div className="expanded">`
+3. **Preload**: `window.metricsApi.toggleWidget()` → `ipcRenderer.invoke('toggle-window-size')`
+
+> **Nota importante:** `transparent: true` con `frame: false` bloquea `setBounds` en Windows. Se usa `transparent: false` con `backgroundColor: '#0A0A0F'` para permitir el resize.
 
 ---
 
@@ -153,6 +309,15 @@ Gestión de SQLite con `better-sqlite3`:
 - `startSession()` / `endSession()` — registra sesiones con timestamps
 - `createWriter()` — devuelve función para insertar samples en batch
 
+### `src/main/windows/mainWindow.ts`
+
+Creación y gestión de la ventana principal:
+
+- Inicia en modo mini (220×160, esquina superior derecha)
+- Handler IPC `toggle-window-size` alterna entre mini y expandido (720×480, centrado)
+- Configura propiedades de ventana según el modo (`resizable`, `skipTaskbar`, `hasShadow`)
+- Usa `setBounds` para cambiar tamaño y posición
+
 ### `src/preload/index.ts`
 
 > ⚠️ Este archivo tiene una particularidad importante (ver sección de problemas conocidos).
@@ -160,12 +325,14 @@ Gestión de SQLite con `better-sqlite3`:
 Expone `window.metricsApi` con los métodos:
 
 ```typescript
-window.metricsApi.subscribe(handler)    // → unsubscribe()
-window.metricsApi.onError(handler)      // → unsubscribe()
+window.metricsApi.subscribe(handler)         // → unsubscribe()
+window.metricsApi.onError(handler)           // → unsubscribe()
+window.metricsApi.onWidgetModeChange(handler) // → unsubscribe()
 window.metricsApi.setSamplingRate(ms)
 window.metricsApi.pause()
 window.metricsApi.resume()
 window.metricsApi.setAlwaysOnTop(bool)
+window.metricsApi.toggleWidget()             // → Promise<void>
 ```
 
 ---
@@ -219,6 +386,21 @@ type MetricSample = {
 }
 ```
 
+### `MetricsApi`
+
+```typescript
+type MetricsApi = {
+  subscribe: (handler: (sample: MetricSample) => void) => () => void
+  onError: (handler: (error: MetricsError) => void) => () => void
+  onWidgetModeChange: (handler: (mode: boolean) => void) => () => void
+  setSamplingRate: (valueMs: number) => void
+  pause: () => void
+  resume: () => void
+  setAlwaysOnTop: (value: boolean) => void
+  toggleWidget: () => Promise<void>
+}
+```
+
 ### Constantes (`src/shared/constants.ts`)
 
 ```typescript
@@ -240,6 +422,7 @@ UI_MAX_POINTS       = 200   // puntos máximos en gráficas
 | `metrics:error` | main → renderer | Error del proveedor |
 | `metrics:control` | renderer → main | Controlar el sampler |
 | `window:control` | renderer → main | Controlar la ventana |
+| `widget:toggle` | renderer → main | Toggle mini/expandido (legacy) |
 
 ### Mensajes de control
 
@@ -251,6 +434,15 @@ UI_MAX_POINTS       = 200   // puntos máximos en gráficas
 
 // WindowControlMessage
 { type: 'alwaysOnTop', value: boolean }
+```
+
+### IPC Handler de toggle
+
+```typescript
+// main/windows/mainWindow.ts
+ipcMain.handle('toggle-window-size', () => {
+  // alterna isExpanded y aplica setBounds + config de ventana
+})
 ```
 
 ---
@@ -353,3 +545,15 @@ Cuando `tsconfig.main.json` incluye tanto `src/main` como `src/shared`, el `root
 ### 5. VITE_DEV_SERVER_URL no llega a Electron
 
 En PowerShell, las variables de entorno seteadas en el script padre no siempre se heredan por procesos hijo. La variable se setea justo antes de lanzar `electron .` en la misma línea del script `dev.ps1`.
+
+### 6. `transparent: true` bloquea resize en Windows
+
+**Problema**: Con `frame: false` + `transparent: true`, `setBounds()` y `setSize()` no funcionan correctamente en Windows — la ventana no cambia de tamaño.
+
+**Solución implementada**: Usar `transparent: false` con `backgroundColor: '#0A0A0F'`. El fondo oscuro se maneja desde CSS (`--surface-base`), no desde la transparencia de la ventana.
+
+### 7. Preload `.cjs` no se regenera en dev
+
+**Problema**: El archivo compilado `dist/main/preload/index.cjs` no se actualiza automáticamente cuando se modifica `src/preload/index.ts` durante `npm run dev`.
+
+**Solución**: Si se agregan métodos nuevos al preload, reiniciar el dev server (`Ctrl+C` → `npm run dev`) o recompilar manualmente: `npx tsc -p tsconfig.preload.json && rename dist\main\preload\index.js index.cjs`.
